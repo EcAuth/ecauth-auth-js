@@ -1,6 +1,6 @@
 {
   "name": "@ecauth/auth-js",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "EcAuth client-side authentication library (WebAuthn, PKCE)",
   "license": "LGPL-2.1-or-later",
   "repository": {
@@ -23,17 +23,21 @@
     "build": "vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "tsc --noEmit"
+    "test:browser": "playwright test",
+    "lint": "tsc --noEmit && tsc --noEmit -p tests/browser"
   },
   "packageManager": "pnpm@10.30.3",
   "pnpm": {
     "onlyBuiltDependencies": ["esbuild"]
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@simplewebauthn/server": "^14.2.1",
+    "@types/node": "^22.20.8",
+    "jsdom": "^26.0",
     "typescript": "^5.0",
     "vite": "^6.0",
     "vite-plugin-dts": "^4.0",
-    "vitest": "^3.0",
-    "jsdom": "^26.0"
+    "vitest": "^3.0"
   }
 }

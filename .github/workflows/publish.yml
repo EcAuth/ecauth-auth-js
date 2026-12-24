@@ -40,6 +40,46 @@ jobs:
             exit 1
           fi
 
+      # npm の公開は取り消せないので、CDN に置くファイルが揃うことを先に確かめる
+      - name: Prepare CDN files
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p cdn-dist/auth-js/${VERSION}
+          mkdir -p cdn-dist/auth-js/latest
+          cp dist/ecauth-auth.umd.js cdn-dist/auth-js/${VERSION}/
+          cp dist/ecauth-auth.esm.js cdn-dist/auth-js/${VERSION}/
+          cp dist/ecauth-auth.umd.js cdn-dist/auth-js/latest/
+          cp dist/ecauth-auth.esm.js cdn-dist/auth-js/latest/
+
+      - name: Download past versions from GitHub Releases
+        run: |
+          # CDN は 1 回のデプロイで全ファイルが入れ替わる。過去の版が欠けると、それを読み込む
+          # 配布済みのプラグインが動かなくなるので、取得に失敗したらデプロイせずに止める。
+          tags=$(gh release list --exclude-drafts --limit 100 --json tagName -q '.[].tagName')
+          for tag in $tags; do
+            version="${tag#v}"
+            if [ -d "cdn-dist/auth-js/${version}" ]; then continue; fi
+            # v0.1.0 だけは、ファイルを添付せずに公開した
+            if [ "$tag" = "v0.1.0" ]; then continue; fi
+            assets=$(gh release view "$tag" --json assets -q '.assets[].name')
+            if [ -z "$assets" ]; then
+              echo "::error::${tag} has no assets. Re-run its publish workflow, or delete the release if it was never published"
+              exit 1
+            fi
+            gh release download "$tag" --pattern "*.umd.js" --pattern "*.esm.js" --dir "cdn-dist/auth-js/${version}"
+          done
+          # 0.1.3 は配布済みの EC-CUBE プラグインが参照しているので、必ず含める
+          for dir in cdn-dist/auth-js/0.1.3 cdn-dist/auth-js/*; do
+            for file in ecauth-auth.umd.js ecauth-auth.esm.js; do
+              if [ ! -s "${dir}/${file}" ]; then
+                echo "::error::${dir}/${file} is missing"
+                exit 1
+              fi
+            done
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Publish to npm (skip if already published)
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -56,28 +96,6 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           gh release upload "v${VERSION}" dist/ecauth-auth.umd.js dist/ecauth-auth.esm.js --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Prepare CDN files
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          mkdir -p cdn-dist/auth-js/${VERSION}
-          mkdir -p cdn-dist/auth-js/latest
-          cp dist/ecauth-auth.umd.js cdn-dist/auth-js/${VERSION}/
-          cp dist/ecauth-auth.esm.js cdn-dist/auth-js/${VERSION}/
-          cp dist/ecauth-auth.umd.js cdn-dist/auth-js/latest/
-          cp dist/ecauth-auth.esm.js cdn-dist/auth-js/latest/
-
-      - name: Download past versions from GitHub Releases
-        run: |
-          for tag in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
-            version="${tag#v}"
-            if [ -d "cdn-dist/auth-js/${version}" ]; then continue; fi
-            mkdir -p "cdn-dist/auth-js/${version}"
-            gh release download "$tag" --pattern "*.umd.js" --dir "cdn-dist/auth-js/${version}" || true
-            gh release download "$tag" --pattern "*.esm.js" --dir "cdn-dist/auth-js/${version}" || true
-          done
         env:
           GH_TOKEN: ${{ github.token }}
 
