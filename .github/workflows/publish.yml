@@ -40,25 +40,7 @@ jobs:
             exit 1
           fi
 
-      - name: Publish to npm (skip if already published)
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          NAME=$(node -p "require('./package.json').name")
-          if npm view "${NAME}@${VERSION}" version 2>/dev/null; then
-            echo "::notice::${NAME}@${VERSION} is already published, skipping"
-          else
-            pnpm publish --provenance --access public --no-git-checks
-          fi
-        env:
-          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
-
-      - name: Upload build artifacts to release
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          gh release upload "v${VERSION}" dist/ecauth-auth.umd.js dist/ecauth-auth.esm.js --clobber
-        env:
-          GH_TOKEN: ${{ github.token }}
-
+      # npm の公開は取り消せないので、CDN に置くファイルが揃うことを先に確かめる
       - name: Prepare CDN files
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -84,8 +66,34 @@ jobs:
             fi
             gh release download "$tag" --pattern "*.umd.js" --pattern "*.esm.js" --dir "cdn-dist/auth-js/${version}"
           done
-          # 配布済みの EC-CUBE プラグインが参照している版
-          test -s cdn-dist/auth-js/0.1.3/ecauth-auth.umd.js
+          # 0.1.3 は配布済みの EC-CUBE プラグインが参照しているので、必ず含める
+          for dir in cdn-dist/auth-js/0.1.3 cdn-dist/auth-js/*; do
+            for file in ecauth-auth.umd.js ecauth-auth.esm.js; do
+              if [ ! -s "${dir}/${file}" ]; then
+                echo "::error::${dir}/${file} is missing"
+                exit 1
+              fi
+            done
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Publish to npm (skip if already published)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME=$(node -p "require('./package.json').name")
+          if npm view "${NAME}@${VERSION}" version 2>/dev/null; then
+            echo "::notice::${NAME}@${VERSION} is already published, skipping"
+          else
+            pnpm publish --provenance --access public --no-git-checks
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+
+      - name: Upload build artifacts to release
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release upload "v${VERSION}" dist/ecauth-auth.umd.js dist/ecauth-auth.esm.js --clobber
         env:
           GH_TOKEN: ${{ github.token }}
 

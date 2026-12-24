@@ -77,6 +77,8 @@ not support them or the call fails.
 `userId` is the Base64URL of the user handle. For EcAuth, that is the bytes of the subject:
 
 ```javascript
+import { base64UrlEncode } from '@ecauth/auth-js';
+
 const userId = base64UrlEncode(new TextEncoder().encode(subject).buffer);
 ```
 
