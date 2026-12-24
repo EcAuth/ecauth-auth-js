@@ -11,7 +11,8 @@ WebAuthn（パスキー）の authenticate/register をブラウザ上で実行�
 
 - TypeScript (ES2020)
 - Vite (ライブラリモード、ESM + UMD 出力)
-- Vitest + jsdom (テスト)
+- Vitest + jsdom (ユニットテスト)
+- Playwright + @simplewebauthn/server (ブラウザテスト)
 
 ## 開発コマンド
 
@@ -27,6 +28,10 @@ npm run test
 
 # ビルド
 npm run build
+
+# ブラウザテスト（ビルドした UMD を使うので、先にビルドする）
+npx playwright install --only-shell chromium   # 初回だけ
+npm run test:browser
 ```
 
 ## ディレクトリ構成
@@ -41,6 +46,7 @@ ecauth-auth-js/
 │   └── webauthn.ts       # WebAuthn authenticate/register
 ├── tests/
 │   ├── base64url.test.ts
+│   ├── browser/          # 実ブラウザのテスト（Playwright）
 │   ├── signal.test.ts
 │   └── webauthn.test.ts
 ├── dist/                 # ビルド成果物（gitignore）
@@ -48,6 +54,7 @@ ecauth-auth-js/
 │   ├── ecauth-auth.umd.js
 │   └── index.d.ts
 ├── package.json
+├── playwright.config.ts
 ├── tsconfig.json
 ├── vite.config.ts
 └── vitest.config.ts
@@ -70,6 +77,14 @@ ecauth-auth-js/
 import { webauthn } from '@ecauth/auth-js';
 await webauthn.authenticate({ optionsUrl, verifyUrl });
 ```
+
+## テストの分担
+
+- **ユニットテスト**: 関数ごとの動作。ブラウザとサーバーは模擬
+- **ブラウザテスト**: ビルドした UMD を Chromium と仮想認証器で動かし、送ったデータを第三者の実装
+  （`@simplewebauthn/server`）で検証する。EcAuth やプラグインには依存させない
+  （互いの公開を待つ循環を作らないため）
+- **EcAuth・EC-CUBE との結合**: EcAuth リポジトリのプラグイン結合 E2E で確かめる
 
 ## 配布
 
