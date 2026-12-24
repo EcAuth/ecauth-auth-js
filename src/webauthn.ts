@@ -1,4 +1,11 @@
 import { base64UrlEncode, base64UrlDecode } from './base64url';
+import { createResponseError } from './error';
+
+export {
+  signalUnknownCredential,
+  signalAllAcceptedCredentials,
+  signalCurrentUserDetails,
+} from './signal';
 
 export interface AuthenticateOptions {
   optionsUrl: string;
@@ -10,7 +17,8 @@ export interface AuthenticateOptions {
 export interface RegisterOptions {
   optionsUrl: string;
   verifyUrl: string;
-  b2bSubject: string;
+  /** 管理者（B2B）のパスキーを登録するときに指定する。お客様（B2C）の登録では要らない */
+  b2bSubject?: string;
   csrfToken?: string;
   headers?: Record<string, string>;
   deviceName?: string;
@@ -23,6 +31,8 @@ export interface AuthenticateResult {
 export interface RegisterResult {
   success: boolean;
   credential_id: string;
+  /** お客様（B2C）の登録で、EcAuth が返すユーザーの識別子 */
+  subject?: string;
 }
 
 function buildHeaders(csrfToken?: string, extra?: Record<string, string>): Record<string, string> {
@@ -46,7 +56,7 @@ export async function authenticate(options: AuthenticateOptions): Promise<Authen
     body: JSON.stringify({}),
   });
   if (!optionsResponse.ok) {
-    throw new Error(`Failed to get authentication options: ${optionsResponse.status}`);
+    throw await createResponseError('Failed to get authentication options', optionsResponse);
   }
   const serverOptions = await optionsResponse.json();
 
@@ -96,7 +106,10 @@ export async function authenticate(options: AuthenticateOptions): Promise<Authen
     body: JSON.stringify(assertionData),
   });
   if (!verifyResponse.ok) {
-    throw new Error(`Authentication verification failed: ${verifyResponse.status}`);
+    throw await createResponseError('Authentication verification failed', verifyResponse, {
+      rpId: serverOptions.rpId || location.hostname,
+      credentialId: assertion.id,
+    });
   }
   return verifyResponse.json();
 }
@@ -108,7 +121,10 @@ export async function register(options: RegisterOptions): Promise<RegisterResult
   const headers = buildHeaders(options.csrfToken, options.headers);
 
   // 1. 登録オプション取得
-  const requestBody: Record<string, string> = { b2b_subject: options.b2bSubject };
+  const requestBody: Record<string, string> = {};
+  if (options.b2bSubject !== undefined) {
+    requestBody.b2b_subject = options.b2bSubject;
+  }
   if (options.deviceName) {
     requestBody.device_name = options.deviceName;
   }
@@ -119,7 +135,7 @@ export async function register(options: RegisterOptions): Promise<RegisterResult
     body: JSON.stringify(requestBody),
   });
   if (!optionsResponse.ok) {
-    throw new Error(`Failed to get registration options: ${optionsResponse.status}`);
+    throw await createResponseError('Failed to get registration options', optionsResponse);
   }
   const serverOptions = await optionsResponse.json();
 
@@ -146,6 +162,11 @@ export async function register(options: RegisterOptions): Promise<RegisterResult
         transports: cred.transports || [],
       }),
     );
+  }
+
+  // credProps など。渡さないと clientExtensionResults が空になり、サーバーが結果を記録できない
+  if (serverOptions.extensions) {
+    publicKeyOptions.extensions = serverOptions.extensions;
   }
 
   // 3. ブラウザ登録ダイアログ表示
@@ -179,7 +200,7 @@ export async function register(options: RegisterOptions): Promise<RegisterResult
     body: JSON.stringify(credentialData),
   });
   if (!verifyResponse.ok) {
-    throw new Error(`Registration verification failed: ${verifyResponse.status}`);
+    throw await createResponseError('Registration verification failed', verifyResponse);
   }
   return verifyResponse.json();
 }

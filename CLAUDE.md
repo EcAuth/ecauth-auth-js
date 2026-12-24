@@ -36,9 +36,12 @@ ecauth-auth-js/
 ├── src/
 │   ├── index.ts          # エクスポート集約
 │   ├── base64url.ts      # Base64URL encode/decode
+│   ├── error.ts          # サーバーのエラーを表す EcAuthError
+│   ├── signal.ts         # WebAuthn Signal API
 │   └── webauthn.ts       # WebAuthn authenticate/register
 ├── tests/
 │   ├── base64url.test.ts
+│   ├── signal.test.ts
 │   └── webauthn.test.ts
 ├── dist/                 # ビルド成果物（gitignore）
 │   ├── ecauth-auth.esm.js
@@ -67,6 +70,14 @@ ecauth-auth-js/
 import { webauthn } from '@ecauth/auth-js';
 await webauthn.authenticate({ optionsUrl, verifyUrl });
 ```
+
+## 配布
+
+GitHub Release を公開すると、`publish.yml` が npm、GitHub Release の添付ファイル、CDN に配置する。
+
+- EC-CUBE プラグインは 0.2.0 から、ビルド済みの UMD ファイルを**同梱して**読み込む
+- CDN は、0.1.3 を読み込む配布済みのプラグインと、EC-CUBE 以外での利用のために残す。1 回のデプロイで
+  全ファイルが入れ替わるので、過去の版が欠けたままデプロイしない（`publish.yml` が確かめて止める）
 
 ## 関連リポジトリ
 
