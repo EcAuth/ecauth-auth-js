@@ -59,10 +59,12 @@ jobs:
           for tag in $tags; do
             version="${tag#v}"
             if [ -d "cdn-dist/auth-js/${version}" ]; then continue; fi
+            # v0.1.0 だけは、ファイルを添付せずに公開した
+            if [ "$tag" = "v0.1.0" ]; then continue; fi
             assets=$(gh release view "$tag" --json assets -q '.assets[].name')
             if [ -z "$assets" ]; then
-              echo "::notice::${tag} has no assets, skipping"
-              continue
+              echo "::error::${tag} has no assets. Re-run its publish workflow, or delete the release if it was never published"
+              exit 1
             fi
             gh release download "$tag" --pattern "*.umd.js" --pattern "*.esm.js" --dir "cdn-dist/auth-js/${version}"
           done
