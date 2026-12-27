@@ -1,6 +1,6 @@
 {
   "name": "@ecauth/auth-js",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "EcAuth client-side authentication library (WebAuthn, PKCE)",
   "license": "LGPL-2.1-or-later",
   "repository": {
@@ -16,7 +16,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/ecauth-auth.esm.js",
       "require": "./dist/ecauth-auth.umd.js"
-    }
+    },
+    "./ecauth-auth.css": "./dist/ecauth-auth.css"
   },
   "files": ["dist"],
   "scripts": {
