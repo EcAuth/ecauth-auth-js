@@ -47,6 +47,18 @@ describe('setBusy', () => {
     expect(button.textContent).toBe(' パスキーでログイン');
   });
 
+  it('should restore the button in a browser without replaceChildren()', () => {
+    const button = document.createElement('button');
+    button.innerHTML = '<img alt=""> パスキーでログイン';
+    Object.defineProperty(button, 'replaceChildren', { value: undefined });
+
+    setBusy(button, true, '認証しています');
+    setBusy(button, false);
+
+    expect(button.querySelector('img')).not.toBeNull();
+    expect(button.disabled).toBe(false);
+  });
+
   it('should keep the label when no busy label is given', () => {
     const button = document.createElement('button');
     button.textContent = 'パスキーを作成';

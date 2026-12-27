@@ -58,7 +58,9 @@ export function setBusy(button: HTMLElement, busy: boolean, busyLabel?: string):
   } else {
     const content = savedContent.get(button);
     if (content !== undefined) {
-      button.replaceChildren(...content);
+      // replaceChildren() は、パスキーに対応していても持たないブラウザがある（Chrome 85 以前、Safari 13）
+      button.textContent = '';
+      button.append(...content);
       savedContent.delete(button);
     }
     button.removeAttribute('aria-busy');
