@@ -162,6 +162,7 @@ A shop can decide where a part goes by putting `<div data-ecauth-slot="login"></
 | `ecauth-ui-button`, `--block`, `--primary` | Buttons. Use `--primary` for the single main action of a screen only |
 | `ecauth-ui-divider` | "or" between the password form and the passkey button |
 | `ecauth-ui-notice`, `--error`, `--success` | Messages. Without a modifier it is a neutral note |
+| `ecauth-ui-stack` | Stacks buttons vertically with a gap |
 | `ecauth-ui-narrow` (`--center`), `ecauth-ui-inset` | Limit the width to 420px in a wide column (optionally centred); side padding for edge-to-edge themes |
 | `ecauth-ui-panel`, `ecauth-ui-title`, `ecauth-ui-text`, `ecauth-ui-hint`, `ecauth-ui-account`, `ecauth-ui-link` | A boxed block and its text |
 | `ecauth-ui-choice` | A checkbox with its label in a box |

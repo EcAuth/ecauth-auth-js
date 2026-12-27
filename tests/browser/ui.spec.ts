@@ -196,6 +196,24 @@ test('広い欄では幅を抑え、端まで使うテーマでは左右に余�
   expect(box.padding).toBe('12px');
 });
 
+test('縦に並べたボタンは、間を空ける', async ({ page }) => {
+  await open(page, themes['明るい背景']);
+  const gap = await page.evaluate(() => {
+    const stack = document.createElement('div');
+    stack.className = 'ecauth-ui-stack';
+    stack.innerHTML =
+      '<button class="ecauth-ui-button ecauth-ui-button--block">A</button>' +
+      '<div class="ecauth-ui-notice" hidden>x</div>' +
+      '<form><button class="ecauth-ui-button ecauth-ui-button--block">B</button></form>';
+    (document.getElementById('root') as HTMLElement).appendChild(stack);
+    const [a, b] = Array.from(stack.querySelectorAll('button')).map((button) => button.getBoundingClientRect());
+    return b.top - a.bottom;
+  });
+
+  // 隠した通知は場所を取らない
+  expect(gap).toBe(12);
+});
+
 test('店舗は、変数とクラスの重ね書きで上書きできる', async ({ page }) => {
   await open(
     page,
