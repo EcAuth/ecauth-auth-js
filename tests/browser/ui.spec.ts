@@ -128,7 +128,7 @@ for (const [name, theme] of Object.entries(themes)) {
   });
 }
 
-test('文字の明るさから背景を見積もり、塗りつぶしたボタンを背景から浮かせる', async ({ page }) => {
+test('背景の明るさを調べ、塗りつぶしたボタンを背景から浮かせる', async ({ page }) => {
   const tone = () => page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
   // ボタンの塗りと、その外側の背景とのコントラスト比
   const edge = () =>
@@ -149,12 +149,36 @@ test('文字の明るさから背景を見積もり、塗りつぶしたボタ�
   expect(await tone()).toBe('dark');
   expect(await edge()).toBeGreaterThanOrEqual(3);
   expect(await contrast(page, '#primary')).toBeGreaterThanOrEqual(4.5);
+  // 読める色を継承しているときは、文字色に手を出さない
+  expect(await page.locator('#root').getAttribute('style')).toBeNull();
 
   await open(page, themes['濃い背景']);
   expect(await tone()).toBe('light');
   await expect(page.locator('#root')).toHaveAttribute('data-ecauth-tone', 'light');
   expect(await edge()).toBeGreaterThanOrEqual(3);
   expect(await contrast(page, '#primary')).toBeGreaterThanOrEqual(4.5);
+  expect(await page.locator('#root').getAttribute('style')).toBeNull();
+});
+
+// EC-CUBE 4 系のログイン画面がこの形。塗りつぶしたボタンのために親が白い文字色を持ち、背景は明るい
+test('継承した文字色が背景に対して読めないときは、読める色に替える', async ({ page }) => {
+  const wrap = (color: string, background: string) =>
+    `body { background: ${background}; } #root { color: ${color}; }`;
+
+  await open(page, wrap('#fff', '#f3f4f4'));
+  for (const selector of ['#outline', '#hint', '#link']) {
+    expect(await contrast(page, selector), `補正の前の ${selector}`).toBeLessThan(4.5);
+  }
+  expect(await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement))).toBe('dark');
+  for (const selector of ['#outline', '#hint', '#link']) {
+    expect(await contrast(page, selector), selector).toBeGreaterThanOrEqual(4.5);
+  }
+
+  await open(page, wrap('#222', '#14161a'));
+  expect(await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement))).toBe('light');
+  for (const selector of ['#outline', '#hint', '#link']) {
+    expect(await contrast(page, selector), selector).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test('店舗は、変数とクラスの重ね書きで上書きできる', async ({ page }) => {

@@ -145,13 +145,24 @@ export function place(element: Element, options: PlaceOptions): boolean {
 }
 
 /**
- * 部品の囲み（.ecauth-ui）の文字色から、背景の明るさを見積もって data-ecauth-tone に書く。
+ * 部品の囲み（.ecauth-ui）が載っている背景の明るさを調べて、data-ecauth-tone に書く。
  *
- * 文字が明るければ背景は暗いとみなし、light を書く。スタイルシートはこの印で、
- * 色を変えられないパスキーのアイコン（配布されている黒と白）と、塗りつぶしたボタンを切り替える。
+ * 背景が暗ければ light、明るければ dark を書く。スタイルシートはこの印で、色を変えられない
+ * パスキーのアイコン（配布されている黒と白）と、塗りつぶしたボタンを切り替える。
+ *
+ * 部品は文字色を継承するが、継承した色が背景に対して読めないことがある（親が、自分の
+ * 塗りつぶしたボタンのために白い文字色を指定している、など）。そのときだけ、囲みに
+ * 読める文字色を直接指定する。
  */
 export function applyTone(element: HTMLElement): Tone {
-  const tone = luminance(getComputedStyle(element).color) > 0.4 ? 'light' : 'dark';
+  const background = effectiveBackground(element);
+  const text = parseColor(getComputedStyle(element).color);
+  const backgroundLuminance = background ? luminance(background) : 1;
+  const tone: Tone = backgroundLuminance < 0.4 ? 'light' : 'dark';
+
+  if (text && contrastRatio(luminance(text), backgroundLuminance) < 4.5) {
+    element.style.color = tone === 'light' ? '#f2f2f2' : '#1f2328';
+  }
   element.dataset.ecauthTone = tone;
 
   return tone;
@@ -195,17 +206,42 @@ export function confirm(panel: HTMLElement): Promise<boolean> {
   });
 }
 
-/** rgb() / rgba() の相対輝度（0〜1）。読み取れなければ 0（暗い文字）とみなす */
-function luminance(color: string): number {
-  const match = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(color);
-  if (!match) {
-    return 0;
+type Rgb = [number, number, number];
+
+/** getComputedStyle が返す色の形。rgb(r, g, b) か rgba(r, g, b, a) */
+const COLOR = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/;
+
+/** 透けていない背景色を持つ、いちばん近い祖先の色。見つからなければ null（白とみなす） */
+function effectiveBackground(element: Element): Rgb | null {
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const match = COLOR.exec(getComputedStyle(node).backgroundColor);
+    // 4 つめの値は不透明度。半分より透けている色は、下の背景のほうが見えている
+    if (match && (match[4] === undefined || Number(match[4]) >= 0.5)) {
+      return [Number(match[1]), Number(match[2]), Number(match[3])];
+    }
   }
-  const [r, g, b] = [match[1], match[2], match[3]].map((value) => {
-    const channel = Number(value) / 255;
+
+  return null;
+}
+
+/** rgb() / rgba() を読む。読み取れなければ null */
+function parseColor(color: string): Rgb | null {
+  const match = COLOR.exec(color);
+
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+/** 相対輝度（0〜1） */
+function luminance(color: Rgb): number {
+  const [r, g, b] = color.map((value) => {
+    const channel = value / 255;
 
     return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
   });
 
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }

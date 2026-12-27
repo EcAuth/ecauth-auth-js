@@ -138,6 +138,7 @@ Markup and wording stay in your templates. The stylesheet only styles the classe
 ### How it fits into a shop
 
 - Text, fonts and outline buttons inherit the colour and font of the page. They follow light and dark themes.
+  Call `applyTone()` on every root: a parent may set a text colour that is unreadable on its own background.
 - Notices (`ecauth-ui-notice`) carry their own background and text colour, so they stay readable on any page.
 - Every rule is a single class selector. Element selectors of a theme (`button { ... }`) do not break it,
   and a shop overrides it by adding one more class (`.my-shop .ecauth-ui-button { ... }`).
@@ -180,7 +181,7 @@ Use `<div>` rather than `<p>` for text, so that paragraph rules of a theme do no
 | `showNotice(element, kind, text)` / `hideNotice(element)` | Shows `text` as `'error'`, `'success'` or `'info'`. Put `role="alert"` or `role="status"` on the element yourself |
 | `describeError(error, messages)` | Picks the message for a failure: `cancelled`, `already_registered`, the server's `error` code, `too_many_requests` (429), `payment_required` (402), then `error` |
 | `place(element, { slot, anchors })` | Moves a part to the shop's slot, or next to the first anchor found. Returns `false` and leaves it in place if none exists |
-| `applyTone(root)` | Reads the text colour of the root, writes `data-ecauth-tone="dark"` or `"light"` on it and returns the value |
+| `applyTone(root)` | Finds the background the root sits on, writes `data-ecauth-tone="dark"` (light page) or `"light"` (dark page) on it and returns the value. If the inherited text colour is unreadable on that background, it also sets a readable colour on the root |
 | `confirm(panel)` | Shows a hidden panel that has `[data-ecauth-confirm]` and `[data-ecauth-cancel]` buttons and resolves to the answer. Escape cancels |
 
 ### Passkey icon
