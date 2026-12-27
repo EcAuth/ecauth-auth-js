@@ -34,6 +34,19 @@ describe('setBusy', () => {
     expect(button.textContent).toBe('パスキーでログイン');
   });
 
+  it('should restore the elements in the button, not only its text', () => {
+    const button = document.createElement('button');
+    button.innerHTML = '<img class="ecauth-ui-icon" alt=""> パスキーでログイン';
+    const icon = button.querySelector('img');
+
+    setBusy(button, true, '認証しています');
+    expect(button.querySelector('img')).toBeNull();
+    setBusy(button, false);
+
+    expect(button.querySelector('img')).toBe(icon);
+    expect(button.textContent).toBe(' パスキーでログイン');
+  });
+
   it('should keep the label when no busy label is given', () => {
     const button = document.createElement('button');
     button.textContent = 'パスキーを作成';
@@ -131,6 +144,16 @@ describe('place', () => {
     expect(part.parentElement?.getAttribute('data-ecauth-slot')).toBe('login');
   });
 
+  it('should skip a slot that is the part itself or inside it', () => {
+    document.body.innerHTML =
+      '<form><button id="submit"></button></form><div id="part" data-ecauth-slot="login"><div data-ecauth-slot="inner"></div></div>';
+    const part = document.getElementById('part') as HTMLElement;
+
+    expect(place(part, { slot: 'login', anchors: [{ target: '#submit' }] })).toBe(true);
+    expect(document.getElementById('submit')?.nextSibling).toBe(part);
+    expect(place(part, { slot: 'inner' })).toBe(false);
+  });
+
   it('should use the first anchor that exists', () => {
     const part = setup('<form><p><button id="submit"></button></p></form>');
 
@@ -199,5 +222,18 @@ describe('confirm', () => {
     const second = confirm(panel);
     panel.querySelector<HTMLElement>('[data-ecauth-confirm]')?.click();
     await expect(second).resolves.toBe(true);
+  });
+
+  it('should cancel the pending call when it is called again for the same panel', async () => {
+    const { panel } = setup();
+    const first = confirm(panel);
+    const second = confirm(panel);
+
+    await expect(first).resolves.toBe(false);
+    expect(panel.hidden).toBe(false);
+
+    panel.querySelector<HTMLElement>('[data-ecauth-confirm]')?.click();
+    await expect(second).resolves.toBe(true);
+    expect(panel.hidden).toBe(true);
   });
 });

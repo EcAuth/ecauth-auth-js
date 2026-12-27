@@ -179,12 +179,12 @@ Use `<div>` rather than `<p>` for text, so that paragraph rules of a theme do no
 | Function | What it does |
 |----|----|
 | `isSupported()` | `true` on an HTTPS page of a browser that supports passkeys |
-| `setBusy(button, busy, busyLabel?)` | Disables the button, shows a spinner and swaps the label. Restores it with `busy = false` |
+| `setBusy(button, busy, busyLabel?)` | Disables the button, shows a spinner and swaps the label. Restores the content, icons included, with `busy = false` |
 | `showNotice(element, kind, text)` / `hideNotice(element)` | Shows `text` as `'error'`, `'success'` or `'info'`. Put `role="alert"` or `role="status"` on the element yourself |
 | `describeError(error, messages)` | Picks the message for a failure: `cancelled`, `already_registered`, the server's `error` code, `too_many_requests` (429), `payment_required` (402), then `error` |
-| `place(element, { slot, anchors })` | Moves a part to the shop's slot, or next to the first anchor found. Returns `false` and leaves it in place if none exists |
-| `applyTone(root)` | Finds the background the root sits on, writes `data-ecauth-tone="dark"` (light page) or `"light"` (dark page) on it and returns the value. If the inherited text colour is unreadable on that background, it also sets a readable colour on the root |
-| `confirm(panel)` | Shows a hidden panel that has `[data-ecauth-confirm]` and `[data-ecauth-cancel]` buttons and resolves to the answer. Escape cancels |
+| `place(element, { slot, anchors })` | Moves a part to the shop's slot, or next to the first anchor found. Returns `false` and leaves it in place if none exists. A slot or an anchor that is the part itself, or inside it, is skipped |
+| `applyTone(root)` | Finds the background the root sits on, writes `data-ecauth-tone="dark"` (light page) or `"light"` (dark page) on it and returns the value. If the inherited text colour is unreadable on that background, it also sets a readable colour on the root. Filled buttons (`ecauth-ui-button--primary`) in the root get the same attribute for their own fill, so an icon inside follows the button, not the page |
+| `confirm(panel)` | Shows a hidden panel that has `[data-ecauth-confirm]` and `[data-ecauth-cancel]` buttons and resolves to the answer. Escape cancels. Calling it again for a panel that is still waiting resolves the earlier call to `false` |
 
 ### Passkey icon
 

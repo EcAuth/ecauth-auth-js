@@ -23,7 +23,12 @@ export interface PlaceOptions {
 }
 
 const NOTICE_CLASS = 'ecauth-ui-notice';
-const LABEL_KEY = 'ecauthLabel';
+
+/** 処理中の文言に替える前の、ボタンの中身。アイコンなどの要素ごと取っておく */
+const savedContent = new WeakMap<HTMLElement, Node[]>();
+
+/** 答えを待っている確認。同じ panel でもう一度呼ばれたら、先の確認を取り消しとして閉じる */
+const pendingConfirm = new WeakMap<HTMLElement, (result: boolean) => void>();
 
 /**
  * パスキーを使える画面かどうか。HTTPS でないページでは、ブラウザが対応していても使えない。
@@ -40,20 +45,21 @@ export function isSupported(): boolean {
 /**
  * ボタンを処理中の表示にする、または戻す。
  *
- * 処理中は押せなくし、回る印を出す。busyLabel を渡すと文言も替え、戻すときに元の文言に戻す。
+ * 処理中は押せなくし、回る印を出す。busyLabel を渡すと中身を文言に替え、戻すときに元の中身
+ * （アイコンなどの要素を含む）に戻す。
  */
 export function setBusy(button: HTMLElement, busy: boolean, busyLabel?: string): void {
   if (busy) {
-    if (busyLabel !== undefined && button.dataset[LABEL_KEY] === undefined) {
-      button.dataset[LABEL_KEY] = button.textContent ?? '';
+    if (busyLabel !== undefined && !savedContent.has(button)) {
+      savedContent.set(button, Array.from(button.childNodes));
       button.textContent = busyLabel;
     }
     button.setAttribute('aria-busy', 'true');
   } else {
-    const label = button.dataset[LABEL_KEY];
-    if (label !== undefined) {
-      button.textContent = label;
-      delete button.dataset[LABEL_KEY];
+    const content = savedContent.get(button);
+    if (content !== undefined) {
+      button.replaceChildren(...content);
+      savedContent.delete(button);
     }
     button.removeAttribute('aria-busy');
   }
@@ -115,12 +121,13 @@ export function describeError(error: unknown, messages: Record<string, string>):
  *
  * 店舗が置いた目印（data-ecauth-slot）、anchors の順に探す。どれも無ければ動かさずに false を返す。
  * 動かさなかった部品は、テンプレートが出力した場所（ページの末尾）に残る。
+ * 部品自身や部品の中にある目印と候補は、そこへは移せないので飛ばす。
  */
 export function place(element: Element, options: PlaceOptions): boolean {
   const slot = options.slot
     ? document.querySelector(`[data-ecauth-slot="${options.slot.replace(/"/g, '\\"')}"]`)
     : null;
-  if (slot) {
+  if (slot && slot !== element && !element.contains(slot)) {
     slot.appendChild(element);
 
     return true;
@@ -149,6 +156,7 @@ export function place(element: Element, options: PlaceOptions): boolean {
  *
  * 背景が暗ければ light、明るければ dark を書く。スタイルシートはこの印で、色を変えられない
  * パスキーのアイコン（配布されている黒と白）と、塗りつぶしたボタンを切り替える。
+ * 塗りつぶしたボタンには、その塗りの明るさで同じ印を付ける。中のアイコンは塗りに合わせて選ぶ。
  *
  * 部品は文字色を継承するが、継承した色が背景に対して読めないことがある（親が、自分の
  * 塗りつぶしたボタンのために白い文字色を指定している、など）。そのときだけ、囲みに
@@ -165,6 +173,12 @@ export function applyTone(element: HTMLElement): Tone {
   }
   element.dataset.ecauthTone = tone;
 
+  // 囲みの印でボタンの塗りが決まるので、印を書いた後に調べる
+  for (const button of Array.from(element.querySelectorAll<HTMLElement>('.ecauth-ui-button--primary'))) {
+    const fill = parseColor(getComputedStyle(button).backgroundColor);
+    button.dataset.ecauthTone = fill && luminance(fill) < 0.4 ? 'light' : 'dark';
+  }
+
   return tone;
 }
 
@@ -173,14 +187,19 @@ export function applyTone(element: HTMLElement): Tone {
  *
  * panel は、[data-ecauth-confirm] と [data-ecauth-cancel] のボタンを持つ、隠してある要素。
  * 確認されたら true、取り消すか Escape を押したら false で解決し、panel を隠す。
+ * 答えを待っている panel でもう一度呼ぶと、先の呼び出しは false で解決する。1 回の確定で
+ * 2 つの処理が続かないようにするため。
  */
 export function confirm(panel: HTMLElement): Promise<boolean> {
+  pendingConfirm.get(panel)?.(false);
+
   return new Promise((resolve) => {
     const yes = panel.querySelector<HTMLElement>('[data-ecauth-confirm]');
     const no = panel.querySelector<HTMLElement>('[data-ecauth-cancel]');
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const finish = (result: boolean) => {
+      pendingConfirm.delete(panel);
       yes?.removeEventListener('click', onYes);
       no?.removeEventListener('click', onNo);
       panel.removeEventListener('keydown', onKey);
@@ -201,6 +220,7 @@ export function confirm(panel: HTMLElement): Promise<boolean> {
     yes?.addEventListener('click', onYes);
     no?.addEventListener('click', onNo);
     panel.addEventListener('keydown', onKey);
+    pendingConfirm.set(panel, finish);
     panel.hidden = false;
     (no ?? yes)?.focus();
   });

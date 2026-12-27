@@ -18,6 +18,8 @@ const themes = {
   // テーマの CSS が無い店舗
   明るい背景: 'body { background: #fff; color: #222; }',
   濃い背景: 'body { background: #14161a; color: #f2f2f2; }',
+  // 文字色が薄めの店舗。部品が文字をさらに薄くすると読めなくなる
+  薄めの文字色: 'body { background: #fff; color: #666; }',
   // 要素セレクタでボタンや文字を強く装飾するテーマ
   要素を装飾するテーマ: `
     body { background: #fff; color: #333; font-family: serif; }
@@ -33,6 +35,8 @@ const BODY = `
     <button type="button" class="ecauth-ui-button ecauth-ui-button--primary" id="primary">パスキーを設定する</button>
     <a class="ecauth-ui-link" id="link" href="#">今はしない</a>
     <div class="ecauth-ui-hint" id="hint">パスキーは、マイページから登録できます。</div>
+    <div class="ecauth-ui-item-meta" id="meta">2026/12/27 に作成</div>
+    <ol class="ecauth-ui-steps"><li class="ecauth-ui-step" id="step">パスワード</li><li class="ecauth-ui-step" aria-current="step">パスキー</li></ol>
     <div class="ecauth-ui-notice ecauth-ui-notice--error" id="error">失敗しました</div>
     <div class="ecauth-ui-notice ecauth-ui-notice--success" id="success">作成しました</div>
     <div class="ecauth-ui-notice" id="info">このブラウザでは使えません</div>
@@ -63,17 +67,27 @@ async function contrast(page: Page, selector: string): Promise<number> {
       });
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
+    const over = (top: number[], alpha: number, bottom: number[]) => top.map((v, i) => v * alpha + bottom[i] * (1 - alpha));
     const element = document.querySelector(sel) as HTMLElement;
-    // 透明でない背景を持つ、いちばん近い祖先を背景とみなす
+    // 透けていない背景を持つ祖先まで遡り、その上に、透けた背景を下から順に重ねる
+    const layers: { rgb: number[]; alpha: number }[] = [];
     let background = [255, 255, 255];
+    let opacity = 1;
     for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-      const { rgb, alpha } = parse(getComputedStyle(node).backgroundColor);
-      if (alpha === 1) {
-        background = rgb;
+      const layer = parse(getComputedStyle(node).backgroundColor);
+      if (layer.alpha === 1) {
+        background = layer.rgb;
         break;
       }
+      layers.unshift(layer);
+      // 背景を持つ祖先より内側の opacity は、文字だけを下の背景に近づける
+      opacity *= Number(getComputedStyle(node).opacity);
     }
-    const a = luminance(parse(getComputedStyle(element).color).rgb);
+    for (const layer of layers) {
+      background = over(layer.rgb, layer.alpha, background);
+    }
+    const text = parse(getComputedStyle(element).color);
+    const a = luminance(over(text.rgb, text.alpha * opacity, background));
     const b = luminance(background);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }, selector);
@@ -94,9 +108,33 @@ for (const [name, theme] of Object.entries(themes)) {
     });
 
     test('文字と知らせが読める', async ({ page }) => {
-      for (const selector of ['#outline', '#primary', '#link', '#hint', '#error', '#success', '#info']) {
+      for (const selector of ['#outline', '#primary', '#link', '#hint', '#meta', '#step', '#error', '#success', '#info']) {
         expect(await contrast(page, selector), selector).toBeGreaterThanOrEqual(4.5);
       }
+    });
+
+    test('塗りつぶしたボタンのフォーカスの枠は、まわりの背景から見分けられる', async ({ page }) => {
+      await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#primary')).toBeFocused();
+
+      const ratio = await page.evaluate(() => {
+        const luminance = (color: string) => {
+          const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
+            const c = Number(v) / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ring = getComputedStyle(document.getElementById('primary') as Element);
+        if (ring.outlineStyle === 'none' || parseFloat(ring.outlineWidth) < 2) return 0;
+        const a = luminance(ring.outlineColor);
+        const b = luminance(getComputedStyle(document.body).backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+
+      expect(ratio).toBeGreaterThanOrEqual(3);
     });
 
     test('枠線のボタンは、店舗の文字色と書体をそのまま使う', async ({ page }) => {
@@ -212,6 +250,63 @@ test('縦に並べたボタンは、間を空ける', async ({ page }) => {
 
   // 隠した通知は場所を取らない
   expect(gap).toBe(12);
+});
+
+test('濃い背景でも、店舗の上書きは hover のときに戻らない', async ({ page }) => {
+  await open(page, themes['濃い背景'], '.ecauth-ui .ecauth-ui-button { background: #0050b3; color: #ffffff; }');
+  await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+
+  expect(await style(page, '#primary', 'background-color')).toBe('rgb(0, 80, 179)');
+  await page.locator('#primary').hover();
+  expect(await style(page, '#primary', 'background-color')).toBe('rgb(0, 80, 179)');
+  expect(await style(page, '#primary', 'color')).toBe('rgb(255, 255, 255)');
+});
+
+test('アイコンは、枠線のボタンでは背景に、塗りつぶしたボタンでは塗りに合わせて選ぶ', async ({ page }) => {
+  const shown = (theme: string, extra = '') =>
+    (async () => {
+      await open(page, theme, extra);
+      return page.evaluate(() => {
+        const icons =
+          '<img class="ecauth-ui-icon" data-ecauth-tone="dark" alt="">' +
+          '<img class="ecauth-ui-icon" data-ecauth-tone="light" alt="">';
+        const pick = (id: string) => {
+          const button = document.getElementById(id) as HTMLElement;
+          button.insertAdjacentHTML('afterbegin', icons);
+          return () =>
+            Array.from(button.querySelectorAll<HTMLElement>('.ecauth-ui-icon'))
+              .filter((icon) => getComputedStyle(icon).display !== 'none')
+              .map((icon) => icon.dataset.ecauthTone);
+        };
+        const outline = pick('outline');
+        const primary = pick('primary');
+        EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement);
+        return { outline: outline(), primary: primary() };
+      });
+    })();
+
+  // dark は黒いアイコン、light は白いアイコン
+  expect(await shown(themes['明るい背景'])).toEqual({ outline: ['dark'], primary: ['light'] });
+  expect(await shown(themes['濃い背景'])).toEqual({ outline: ['light'], primary: ['dark'] });
+  // 店舗が塗りの色を変えたら、その色に合わせる
+  expect(await shown(themes['濃い背景'], ':root { --ecauth-accent: #0050b3; --ecauth-accent-contrast: #fff; }')).toEqual({
+    outline: ['light'],
+    primary: ['light'],
+  });
+});
+
+test('処理中の表示を戻すと、ボタンの中のアイコンも戻る', async ({ page }) => {
+  await open(page, themes['明るい背景']);
+  const count = await page.evaluate(() => {
+    const button = document.getElementById('outline') as HTMLElement;
+    button.insertAdjacentHTML('afterbegin', '<img class="ecauth-ui-icon" data-ecauth-tone="dark" alt="">');
+    EcAuth.ui.setBusy(button, true, '認証しています');
+    EcAuth.ui.setBusy(button, false);
+    return button.querySelectorAll('img').length;
+  });
+
+  expect(count).toBe(1);
+  await expect(page.locator('#outline')).toHaveText('パスキーでログイン');
 });
 
 test('店舗は、変数とクラスの重ね書きで上書きできる', async ({ page }) => {
