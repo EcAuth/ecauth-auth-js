@@ -109,6 +109,8 @@ await webauthn.authenticate({ optionsUrl, verifyUrl });
 
 GitHub Release を公開すると、`publish.yml` が npm、GitHub Release の添付ファイル、CDN に配置する。
 
+- npm への公開は Trusted Publishing を使い、トークンは持たない。npmjs.com の `@ecauth/auth-js` の
+  Settings に、`EcAuth/ecauth-auth-js` の `publish.yml` を登録してある（`npm publish` の許可が要る）
 - EC-CUBE プラグインは 0.2.0 から、ビルド済みの UMD ファイルを**同梱して**読み込む。0.3.0 からは
   スタイルシート（`ecauth-auth.css`）も同梱する
 - CDN は、0.1.3 を読み込む配布済みのプラグインと、EC-CUBE 以外での利用のために残す。1 回のデプロイで

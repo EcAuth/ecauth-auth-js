@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      id-token: write
+      id-token: write # npm の Trusted Publishing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Load secrets from 1Password
@@ -19,13 +19,12 @@ jobs:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          NPM_TOKEN: op://EcAuth/npmjs-credentials/credential
           CLOUDFLARE_API_TOKEN: op://skirnir-shared-secrets/cloudflare-api-token/CLOUDFLARE_API_TOKEN
           CLOUDFLARE_ACCOUNT_ID: op://skirnir-common/cloudflare-account/CLOUDFLARE_ACCOUNT_ID
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
+          # Trusted Publishing には npm 11.5.1 以上が要る。Node 22 に付くのは npm 10
+          node-version: '24'
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
@@ -83,6 +82,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # トークンは使わない。npm が、このワークフローから実行されたことを OIDC で確かめる。
+      # npmjs.com にファイル名 publish.yml で登録しているので、名前を変えると公開できなくなる
       - name: Publish to npm (skip if already published)
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -90,10 +91,8 @@ jobs:
           if npm view "${NAME}@${VERSION}" version 2>/dev/null; then
             echo "::notice::${NAME}@${VERSION} is already published, skipping"
           else
-            pnpm publish --provenance --access public --no-git-checks
+            npm publish --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
 
       - name: Upload build artifacts to release
         run: |
