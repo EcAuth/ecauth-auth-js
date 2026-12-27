@@ -181,6 +181,21 @@ test('継承した文字色が背景に対して読めないときは、読め�
   }
 });
 
+test('広い欄では幅を抑え、端まで使うテーマでは左右に余白を取る', async ({ page }) => {
+  await open(page, themes['明るい背景']);
+  const box = await page.evaluate(() => {
+    const root = document.getElementById('root') as HTMLElement;
+    root.style.width = '900px';
+    root.classList.add('ecauth-ui-narrow', 'ecauth-ui-narrow--center', 'ecauth-ui-inset');
+    const style = getComputedStyle(root);
+    return { width: root.getBoundingClientRect().width, left: style.marginLeft, padding: style.paddingLeft };
+  });
+
+  expect(box.width).toBe(420);
+  expect(box.left).not.toBe('0px');
+  expect(box.padding).toBe('12px');
+});
+
 test('店舗は、変数とクラスの重ね書きで上書きできる', async ({ page }) => {
   await open(
     page,
