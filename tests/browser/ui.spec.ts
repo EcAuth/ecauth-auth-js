@@ -68,26 +68,27 @@ async function contrast(page: Page, selector: string): Promise<number> {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const over = (top: number[], alpha: number, bottom: number[]) => top.map((v, i) => v * alpha + bottom[i] * (1 - alpha));
-    const element = document.querySelector(sel) as HTMLElement;
-    // 透けていない背景を持つ祖先まで遡り、その上に、透けた背景を下から順に重ねる
-    const layers: { rgb: number[]; alpha: number }[] = [];
-    let background = [255, 255, 255];
-    let opacity = 1;
-    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-      const layer = parse(getComputedStyle(node).backgroundColor);
-      if (layer.alpha === 1) {
-        background = layer.rgb;
-        break;
+    // ページの地から要素まで、ブラウザが描く順に重ねる。opacity は、その要素と中身をまとめて下の色に近づける
+    const chain: HTMLElement[] = [];
+    for (let node = document.querySelector(sel) as HTMLElement | null; node; node = node.parentElement) {
+      chain.unshift(node);
+    }
+    const paint = (index: number, backdrop: number[]): { background: number[]; text: number[] } => {
+      const computed = getComputedStyle(chain[index]);
+      const layer = parse(computed.backgroundColor);
+      const own = over(layer.rgb, layer.alpha, backdrop);
+      let painted: { background: number[]; text: number[] };
+      if (index === chain.length - 1) {
+        const text = parse(computed.color);
+        painted = { background: own, text: over(text.rgb, text.alpha, own) };
+      } else {
+        painted = paint(index + 1, own);
       }
-      layers.unshift(layer);
-      // 背景を持つ祖先より内側の opacity は、文字だけを下の背景に近づける
-      opacity *= Number(getComputedStyle(node).opacity);
-    }
-    for (const layer of layers) {
-      background = over(layer.rgb, layer.alpha, background);
-    }
-    const text = parse(getComputedStyle(element).color);
-    const a = luminance(over(text.rgb, text.alpha * opacity, background));
+      const opacity = Number(computed.opacity);
+      return { background: over(painted.background, opacity, backdrop), text: over(painted.text, opacity, backdrop) };
+    };
+    const { background, text } = paint(0, [255, 255, 255]);
+    const a = luminance(text);
     const b = luminance(background);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }, selector);
@@ -219,6 +220,81 @@ test('継承した文字色が背景に対して読めないときは、読め�
   }
 });
 
+// コントラストの測り方そのものを確かめる。ここが甘いと、ほかのテストが読めない文字を通す
+test('コントラストは、透けた文字・透けた背景・opacity を重ねた色で測る', async ({ page }) => {
+  const measured = async (css: string) => {
+    await open(page, themes['明るい背景'], css);
+    return contrast(page, '#hint');
+  };
+
+  expect(await measured('#hint { color: #000; }')).toBeCloseTo(21, 0);
+  // 不透明な背景を持つ要素でも、opacity で下の白に近づく
+  expect(await measured('#hint { background: #fff; color: #000; opacity: 0.05; }')).toBeLessThan(1.2);
+  expect(await measured('#root { opacity: 0.05; } #hint { color: #000; }')).toBeLessThan(1.2);
+  expect(await measured('#hint { color: rgba(0, 0, 0, 0.2); }')).toBeLessThan(1.7);
+  // 白に半分透けた黒を重ねると灰色。黒い文字との比は 5.3 ほど
+  expect(await measured('#root { background: rgba(0, 0, 0, 0.5); } #hint { color: #000; }')).toBeCloseTo(5.3, 0);
+});
+
+test('中間の明るさの背景では、背景から浮くほうの色を選ぶ', async ({ page }) => {
+  await open(page, 'body { background: #999; color: #fff; }');
+  const tone = await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+
+  expect(tone).toBe('dark');
+  expect(await style(page, '#primary', 'background-color')).toBe('rgb(31, 35, 40)');
+  for (const selector of ['#outline', '#hint', '#primary']) {
+    expect(await contrast(page, selector), selector).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('rgb() 以外で書いた背景色も読む', async ({ page }) => {
+  const run = async (css: string) => {
+    await open(page, css);
+    const tone = await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+    return { tone, style: await page.locator('#root').getAttribute('style') };
+  };
+
+  // 読める組み合わせなので、文字色には手を出さない
+  expect(await run('body { background: oklch(0.2 0.02 260); color: #fff; }')).toEqual({ tone: 'light', style: null });
+  expect(await run('body { background: color(srgb 0 0 0); color: #fff; }')).toEqual({ tone: 'light', style: null });
+  expect(await run('body { background: oklch(0.97 0.01 90); color: #222; }')).toEqual({ tone: 'dark', style: null });
+});
+
+test('透けた背景と透けた文字色は、重ねた色で読めるかを決める', async ({ page }) => {
+  const corrected = async (css: string) => {
+    await open(page, `body { background: #fff; } ${css}`);
+    await page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+    return (await page.locator('#root').getAttribute('style')) !== null;
+  };
+
+  // 白に半分透けた黒を重ねた灰色の上では、黒い文字は読める
+  expect(await corrected('#root { background: rgba(0, 0, 0, 0.5); color: #000; }')).toBe(false);
+  expect(await corrected('#root { background: rgba(0, 0, 0, 0.3); color: #000; }')).toBe(false);
+  // 透けた黒は、白の上では薄い灰色にしか見えない
+  expect(await corrected('#root { color: rgba(0, 0, 0, 0.2); }')).toBe(true);
+  expect(await contrast(page, '#hint')).toBeGreaterThanOrEqual(4.5);
+});
+
+test('もう一度呼ぶと、前の補正を戻してから測り直す', async ({ page }) => {
+  await open(page, 'body { background: #f3f4f4; } #root { color: #fff; }');
+  const apply = () => page.evaluate(() => EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement));
+
+  await apply();
+  expect(await style(page, '#root', 'color')).toBe('rgb(31, 35, 40)');
+
+  // 店舗が読める色に変えたら、その色を継承する
+  await page.addStyleTag({ content: '#root { color: #224466; }' });
+  await apply();
+  expect(await style(page, '#root', 'color')).toBe('rgb(34, 68, 102)');
+
+  // 店舗が自分で書いたインラインの色は消さない
+  await page.evaluate(() => {
+    (document.getElementById('root') as HTMLElement).style.color = 'rgb(0, 0, 128)';
+  });
+  await apply();
+  expect(await style(page, '#root', 'color')).toBe('rgb(0, 0, 128)');
+});
+
 test('広い欄では幅を抑え、端まで使うテーマでは左右に余白を取る', async ({ page }) => {
   await open(page, themes['明るい背景']);
   const box = await page.evaluate(() => {
@@ -293,6 +369,22 @@ test('アイコンは、枠線のボタンでは背景に、塗りつぶした�
     outline: ['light'],
     primary: ['light'],
   });
+});
+
+test('店舗は、クラスを 1 つ重ねるだけでアイコンの表示を上書きできる', async ({ page }) => {
+  await open(page, themes['明るい背景'], '.ecauth-ui .ecauth-ui-icon { display: none; }');
+  const shown = await page.evaluate(() => {
+    const icons =
+      '<img class="ecauth-ui-icon" data-ecauth-tone="dark" alt="">' +
+      '<img class="ecauth-ui-icon" data-ecauth-tone="light" alt="">';
+    for (const id of ['outline', 'primary']) {
+      (document.getElementById(id) as HTMLElement).insertAdjacentHTML('afterbegin', icons);
+    }
+    EcAuth.ui.applyTone(document.getElementById('root') as HTMLElement);
+    return Array.from(document.querySelectorAll('.ecauth-ui-icon')).filter((icon) => getComputedStyle(icon).display !== 'none').length;
+  });
+
+  expect(shown).toBe(0);
 });
 
 test('処理中の表示を戻すと、ボタンの中のアイコンも戻る', async ({ page }) => {

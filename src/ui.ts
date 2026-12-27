@@ -154,7 +154,8 @@ export function place(element: Element, options: PlaceOptions): boolean {
 /**
  * 部品の囲み（.ecauth-ui）が載っている背景の明るさを調べて、data-ecauth-tone に書く。
  *
- * 背景が暗ければ light、明るければ dark を書く。スタイルシートはこの印で、色を変えられない
+ * 補正に使う 2 つの色（濃い色と淡い色）のうち、背景の上で読めるほうで決め、淡い色なら light、
+ * 濃い色なら dark を書く。背景は、透けた色を下の色に重ねてから測る。スタイルシートはこの印で、色を変えられない
  * パスキーのアイコン（配布されている黒と白）と、塗りつぶしたボタンを切り替える。
  * 塗りつぶしたボタンには、その塗りの明るさで同じ印を付ける。中のアイコンは塗りに合わせて選ぶ。
  *
@@ -163,20 +164,33 @@ export function place(element: Element, options: PlaceOptions): boolean {
  * 読める文字色を直接指定する。
  */
 export function applyTone(element: HTMLElement): Tone {
-  const background = effectiveBackground(element);
-  const text = parseColor(getComputedStyle(element).color);
-  const backgroundLuminance = background ? luminance(background) : 1;
-  const tone: Tone = backgroundLuminance < 0.4 ? 'light' : 'dark';
+  // 前の呼び出しで書いた補正だけを戻してから測る。店舗が自分で書いた色には触らない
+  const previous = corrections.get(element);
+  if (previous && element.style.color === previous.applied) {
+    element.style.color = previous.before;
+  }
+  corrections.delete(element);
 
-  if (text && contrastRatio(luminance(text), backgroundLuminance) < 4.5) {
-    element.style.color = tone === 'light' ? '#f2f2f2' : '#1f2328';
+  const background = effectiveBackground(element);
+  const backgroundLuminance = luminance(background);
+  const tone: Tone =
+    contrastRatio(luminance(LIGHT), backgroundLuminance) > contrastRatio(luminance(DARK), backgroundLuminance)
+      ? 'light'
+      : 'dark';
+
+  const text = readColor(getComputedStyle(element).color);
+  if (text && contrastRatio(luminance(over(text, background)), backgroundLuminance) < 4.5) {
+    const before = element.style.color;
+    element.style.color = tone === 'light' ? LIGHT_CSS : DARK_CSS;
+    corrections.set(element, { before, applied: element.style.color });
   }
   element.dataset.ecauthTone = tone;
 
-  // 囲みの印でボタンの塗りが決まるので、印を書いた後に調べる
+  // 囲みの印でボタンの塗りが決まるので、印を書いた後に調べる。白と黒のうち、塗りの上で見えるほうを選ぶ
   for (const button of Array.from(element.querySelectorAll<HTMLElement>('.ecauth-ui-button--primary'))) {
-    const fill = parseColor(getComputedStyle(button).backgroundColor);
-    button.dataset.ecauthTone = fill && luminance(fill) < 0.4 ? 'light' : 'dark';
+    const fill = readColor(getComputedStyle(button).backgroundColor);
+    const fillLuminance = luminance(fill ? over(fill, background) : background);
+    button.dataset.ecauthTone = contrastRatio(1, fillLuminance) > contrastRatio(0, fillLuminance) ? 'light' : 'dark';
   }
 
   return tone;
@@ -228,27 +242,92 @@ export function confirm(panel: HTMLElement): Promise<boolean> {
 
 type Rgb = [number, number, number];
 
-/** getComputedStyle が返す色の形。rgb(r, g, b) か rgba(r, g, b, a) */
+/** 色と不透明度（0〜1） */
+type Rgba = [number, number, number, number];
+
+/** 補正に使う文字色と、塗りつぶしたボタンの既定の塗り。スタイルシートの既定値と揃える */
+const DARK_CSS = '#1f2328';
+const LIGHT_CSS = '#f2f2f2';
+const DARK: Rgb = [0x1f, 0x23, 0x28];
+const LIGHT: Rgb = [0xf2, 0xf2, 0xf2];
+
+/** applyTone() が囲みに書いた文字色。before は書く前のインラインの値、applied は書いた後の値 */
+const corrections = new WeakMap<HTMLElement, { before: string; applied: string }>();
+
+/** getComputedStyle が返す色のうち、いちばん多い形。rgb(r, g, b) か rgba(r, g, b, a) */
 const COLOR = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?\s*\)$/;
 
-/** 透けていない背景色を持つ、いちばん近い祖先の色。見つからなければ null（白とみなす） */
-function effectiveBackground(element: Element): Rgb | null {
-  for (let node: Element | null = element; node; node = node.parentElement) {
-    const match = COLOR.exec(getComputedStyle(node).backgroundColor);
-    // 4 つめの値は不透明度。半分より透けている色は、下の背景のほうが見えている
-    if (match && (match[4] === undefined || Number(match[4]) >= 0.5)) {
-      return [Number(match[1]), Number(match[2]), Number(match[3])];
-    }
-  }
+let probe: CanvasRenderingContext2D | null | undefined;
 
-  return null;
+/**
+ * 計算済みの色を読む。読み取れなければ null。
+ *
+ * oklch() や color() で書いた色は、getComputedStyle がその形のまま返す。ブラウザに 1 点だけ
+ * 描かせて、sRGB の値として読む。
+ */
+function readColor(color: string): Rgba | null {
+  const match = COLOR.exec(color);
+  if (match) {
+    return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 1 : Number(match[4])];
+  }
+  try {
+    if (probe === undefined) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      probe = canvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!probe) {
+      return null;
+    }
+    // 読めない色を代入しても fillStyle は変わらない。2 つの色から試して、どちらでも同じになるかで見分ける
+    probe.fillStyle = '#000';
+    probe.fillStyle = color;
+    const first = probe.fillStyle;
+    probe.fillStyle = '#fff';
+    probe.fillStyle = color;
+    if (probe.fillStyle !== first) {
+      return null;
+    }
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+
+    return [r, g, b, a / 255];
+  } catch {
+    return null;
+  }
 }
 
-/** rgb() / rgba() を読む。読み取れなければ null */
-function parseColor(color: string): Rgb | null {
-  const match = COLOR.exec(color);
+/** 透けた色を、下の色に重ねた色 */
+function over(top: Rgba, bottom: Rgb): Rgb {
+  const alpha = top[3];
 
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  return [0, 1, 2].map((i) => top[i] * alpha + bottom[i] * (1 - alpha)) as Rgb;
+}
+
+/**
+ * 要素の下に見えている背景の色。
+ *
+ * 透けていない背景を持つ祖先まで遡り、その上に、透けた背景を下から順に重ねる。
+ * 透けていない背景がどこにも無ければ、ページの地の白に重ねる。
+ */
+function effectiveBackground(element: Element): Rgb {
+  const layers: Rgba[] = [];
+  let base: Rgb = [255, 255, 255];
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const layer = readColor(getComputedStyle(node).backgroundColor);
+    if (!layer || layer[3] === 0) {
+      continue;
+    }
+    if (layer[3] >= 1) {
+      base = [layer[0], layer[1], layer[2]];
+      break;
+    }
+    layers.unshift(layer);
+  }
+
+  return layers.reduce((bottom, layer) => over(layer, bottom), base);
 }
 
 /** 相対輝度（0〜1） */
