@@ -19,7 +19,7 @@ jobs:
           export-env: true
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          CLOUDFLARE_API_TOKEN: op://skirnir-shared-secrets/cloudflare-api-token/CLOUDFLARE_API_TOKEN
+          CLOUDFLARE_API_TOKEN: op://EcAuth-web/cloudflare-pages-token/credential
           CLOUDFLARE_ACCOUNT_ID: op://skirnir-common/cloudflare-account/CLOUDFLARE_ACCOUNT_ID
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
